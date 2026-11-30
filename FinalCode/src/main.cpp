@@ -3,6 +3,20 @@
 #include <pgmspace.h>
 #include <firmware_final>
 
+float kMouse = 0.1; // gain of the mouse
+float x;
+float y;
+
+int inputPins[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 33, 35, 36};
+int modPins[] = {32, 38, 39, 34, 37};
+
+byte shift = false;
+byte mod1 = false;
+byte mod2 = false;
+byte ctrl = false;
+byte alt = false;
+byte debug = true; // turn off responses, Serialprint pin values
+
 // Registers
 #define REG_Product_ID 0x00
 #define REG_Revision_ID 0x01
@@ -49,6 +63,105 @@
 #define REG_Motion_Burst 0x50
 #define REG_SROM_Load_Burst 0x62
 #define REG_Pixel_Burst 0x64
+
+int buttonCount = 30;
+int keyArray[] = {
+    KEY_Q,
+    KEY_W,
+    KEY_E,
+    KEY_R,
+    KEY_T,
+    KEY_Y,
+    KEY_U,
+    KEY_I,
+    KEY_O,
+    KEY_P,
+    KEY_A,
+    KEY_S,
+    KEY_D,
+    KEY_F,
+    KEY_G,
+    KEY_H,
+    KEY_J,
+    KEY_K,
+    KEY_L,
+    KEY_Z,
+    KEY_X,
+    KEY_C,
+    KEY_V,
+    KEY_B,
+    KEY_N,
+    KEY_M,
+    KEY_SPACE,
+    KEY_ENTER,
+    KEY_TAB,
+    KEY_BACKSPACE};
+int modArray1[] = {
+    KEY_TILDE,
+    KEY_UP_ARROW,
+    KEY_LEFT_BRACE,
+    KEY_RIGHT_BRACE,
+    KEY_BACKSLASH, // shift
+    KEY_BACKSLASH,
+    KEY_MINUS, // shift
+    KEY_MINUS,
+    KEY_EQUAL,
+    KEY_EQUAL, // shift
+    KEY_LEFT_ARROW,
+    KEY_DOWN_ARROW,
+    KEY_RIGHT_ARROW,
+    KEY_LEFT_BRACE,  // shift
+    KEY_RIGHT_BRACE, // shift
+    KEY_PRINTSCREEN,
+    KEY_COMMA,  // shift
+    KEY_PERIOD, // shift
+    KEY_QUOTE,  // shift
+    KEY_QUOTE,
+    KEY_TILDE,     // antishift?
+    KEY_SEMICOLON, // shift
+    KEY_SEMICOLON,
+    KEY_SLASH, // shift
+    KEY_COMMA,
+    KEY_PERIOD,
+    KEY_SPACE,
+    KEY_ESC,
+    KEY_TAB,
+    KEY_PAGE_DOWN};
+
+int modArray2[] = {
+    KEY_1,
+    KEY_2,
+    KEY_3,
+    KEY_4,
+    KEY_5,
+    KEY_6,
+    KEY_7,
+    KEY_8,
+    KEY_9,
+    KEY_0,
+    KEY_1,      // shift
+    KEY_2,      // shift
+    KEY_3,      // shift
+    KEY_4,      // shift
+    KEY_5,      // shift
+    KEY_6,      // shift
+    KEY_7,      // shift
+    KEY_8,      // shift
+    KEY_DELETE, // unused
+    KEY_DELETE, // unused
+    KEY_DELETE, // unused
+    KEY_DELETE, // unused
+    KEY_DELETE, // unused
+    KEY_DELETE, // unused
+    KEY_9,      // shift
+    KEY_0,      // shift
+    KEY_SPACE,
+    KEY_ESC,
+    KEY_TAB,
+    KEY_PAGE_UP};
+
+int modShift1[] = {0, 0, 0, 0, 1, 0, 1, 0, 0, 1, 0, 0, 1, 1, 0, 1, 1, 1, 0, 1, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0};
+int modShift2[] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 1, 1, 0, 0, 0, 0};
 
 byte initComplete = 0;
 byte testctr = 0;
@@ -181,7 +294,8 @@ void dispRegisters(void)
 {
   int oreg[7] = {
       0x00, 0x3F, 0x2A, 0x02};
-  char *oregname[] = {
+  // NOLINTNEXTLINE
+  const char *const oregname[] = {
       "Product_ID", "Inverse_Product_ID", "SROM_Version", "Motion"};
   byte regres;
 
@@ -228,8 +342,21 @@ void setup()
   performStartup();
   Serial.println("ADNS9800testPolling");
   dispRegisters();
+
   delay(5000);
+
   initComplete = 9;
+
+  for (int i = 0; i <= 9; i++)
+  {
+    pinMode(i, INPUT_PULLUP);
+  }
+  for (int i = 14; i <= 40; i++)
+  {
+    pinMode(i, INPUT_PULLUP);
+  }
+
+  // pins 0-40 are button inputs; EXCEPT 10-13 and 41 which are SPI for a mouse.
 }
 
 void loop()
@@ -256,5 +383,88 @@ void loop()
       Serial.println(xydat[1]);
     }
     pollTimer = currTime + 10;
+  }
+
+  x = xydat[0] * kMouse;
+  y = xydat[1] * kMouse;
+  // read modifier pins
+  shift = !digitalRead(modPins[0]);
+  mod1 = !digitalRead(modPins[1]);
+  mod2 = !digitalRead(modPins[2]);
+  ctrl = !digitalRead(modPins[3]);
+  alt = !digitalRead(modPins[4]);
+
+  if (!debug)
+  {
+    // read regular pins
+    for (int i = 0; i < buttonCount; i++)
+    {
+      if (!digitalRead(inputPins[i]))
+      {
+        if (mod1)
+        {
+          if (modShift1[1] == 1)
+            Keyboard.set_modifier(MODIFIERKEY_SHIFT);
+          Keyboard.set_key1(modArray1[i]);
+        }
+        else if (mod2)
+        {
+          if (modShift2[i] == 1)
+            Keyboard.set_modifier(MODIFIERKEY_SHIFT);
+          if (modShift2[i] != 2)
+            Keyboard.set_key1(modArray2[i]);
+        }
+        else
+        {
+          if (shift)
+            Keyboard.set_modifier(MODIFIERKEY_SHIFT);
+          if (ctrl)
+            Keyboard.set_modifier(MODIFIERKEY_CTRL);
+          if (alt)
+            Keyboard.set_modifier(MODIFIERKEY_ALT);
+          if (shift && ctrl)
+            Keyboard.set_modifier(MODIFIERKEY_CTRL | MODIFIERKEY_SHIFT);
+          if (shift && alt)
+            Keyboard.set_modifier(MODIFIERKEY_SHIFT | MODIFIERKEY_ALT);
+          if (alt && ctrl)
+            Keyboard.set_modifier(MODIFIERKEY_CTRL | MODIFIERKEY_ALT);
+          if (shift && alt && ctrl)
+            Keyboard.set_modifier(MODIFIERKEY_CTRL | MODIFIERKEY_ALT | MODIFIERKEY_SHIFT);
+          Keyboard.send_now();
+          Keyboard.set_key1(keyArray[i]);
+        }
+      }
+    }
+    Keyboard.send_now();
+    Keyboard.set_modifier(0);
+    Keyboard.releaseAll();
+    Mouse.move(x, y);
+  }
+  else // debug
+  {
+    for (int i = 0; i < buttonCount; i++)
+    {
+      if (!digitalRead(inputPins[i]))
+      {
+        Serial.print("Input: ");
+        Serial.print(inputPins[i]); // display active pins
+        Serial.print(", ");
+      }
+    }
+
+    for (int i = 0; i < 4; i++)
+    {
+      if (!digitalRead(modPins[i]))
+      {
+        Serial.print("Mod: ");
+        Serial.print(modPins[i]); // display active pins
+        Serial.print(", ");
+      }
+    }
+    // Serial.print("   ");
+    // Serial.print(x);
+    // Serial.println(y);
+    Serial.println("");
+    delay(1000);
   }
 }
